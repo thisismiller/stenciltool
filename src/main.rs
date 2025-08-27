@@ -6,32 +6,32 @@ use serde;
 use clap::Parser;
 
 #[derive(serde::Serialize)]
-struct Hole<'a> {
-    name: &'a str,
+struct Hole<'data> {
+    name: &'data str,
     index: usize,
     datatype: &'static str,
     internal: bool,
 }
 
 #[derive(serde::Serialize)]
-struct Reloc<'a> {
+struct Reloc<'data, 'holes> {
     offset: u64,
     addend: i64,
-    hole: &'a Hole<'a>,
+    hole: &'holes Hole<'data>,
     relocation: &'static str,
 }
 
 #[derive(serde::Serialize)]
-struct Stencil<'a, 'b> {
-    name: &'a str,
+struct Stencil<'data, 'holes> {
+    name: &'data str,
     address: u64,
     size: u64,
-    code: &'a [u8],
-    relocs: Vec<Reloc<'b>>,
-    holes: Vec<&'b Hole<'b>>,
+    code: &'data [u8],
+    relocs: Vec<Reloc<'data, 'holes>>,
+    holes: Vec<&'holes Hole<'data>>,
 }
 
-fn read_elf<'a: 'b, 'b>(data: &'a Vec<u8>, stencils: &mut Vec<Stencil<'a, 'a>>, holes: &'a mut Vec<Hole<'b>>) -> Result<(), Box<dyn Error>> {
+fn read_elf<'data, 'holes>(data: &'data Vec<u8>, stencils: &mut Vec<Stencil<'data, 'holes>>, holes: &'holes mut Vec<Hole<'data>>) -> Result<&'holes Vec<Hole<'data>>, Box<dyn Error>> {
     let object = Object::parse(&*data)?;
     let elf = match object {
         Object::Elf(x) => x,
@@ -99,7 +99,7 @@ fn read_elf<'a: 'b, 'b>(data: &'a Vec<u8>, stencils: &mut Vec<Stencil<'a, 'a>>, 
         }
     }
 
-    Ok(())
+    Ok(holes)
 }
 
 
@@ -175,12 +175,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut holes = Vec::<Hole>::new();
     let mut stencils = Vec::<Stencil>::new();
     let data = fs::read(args.object)?;
-    read_elf(&data, &mut stencils, &mut holes)?;
+    let holes = read_elf(&data, &mut stencils, &mut holes)?;
     
     trim_trailing_jmp(&mut stencils);
     populate_stencil_holes(&mut stencils);
 
-    emit_code(&stencils, &holes, &args.header, &args.source)?;
+    emit_code(&stencils, holes, &args.header, &args.source)?;
 
     Ok(())
 }
